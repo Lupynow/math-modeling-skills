@@ -20,6 +20,7 @@ from statsmodels.tsa.arima.model import ARIMA
 from statsmodels.tsa.statespace.sarimax import SARIMAX
 from statsmodels.stats.diagnostic import acorr_ljungbox
 import warnings
+from typing import Optional, Tuple
 warnings.filterwarnings('ignore')
 
 plt.rcParams['font.sans-serif'] = ['SimHei', 'Microsoft YaHei', 'DejaVu Sans']
@@ -30,7 +31,7 @@ class TimeSeriesForecaster:
     """时间序列预测框架（基于 ARIMA/SARIMA）"""
 
     def __init__(self, data: Optional[pd.Series] = None,
-                 freq: str = 'M'):
+                 freq: str = 'ME'):
         """
         Parameters
         ----------
@@ -61,7 +62,7 @@ class TimeSeriesForecaster:
         noise = np.random.default_rng(42).normal(0, 1.5, n)
         y = 100 + trend + seasonal + noise
 
-        idx = pd.date_range(start='2015-01-01', periods=n, freq='M')
+        idx = pd.date_range(start='2015-01-01', periods=n, freq='ME')
         return pd.Series(y, index=idx, name='value')
 
     def check_stationarity(self, series: Optional[pd.Series] = None,
@@ -331,7 +332,7 @@ if __name__ == "__main__":
     print("=== 时间序列预测示例 ===\n")
 
     # 1) 加载数据
-    forecaster = TimeSeriesForecaster(freq='M')
+    forecaster = TimeSeriesForecaster(freq='ME')
     data = forecaster._load_data()
     print(f"数据范围: {data.index[0].date()} ~ {data.index[-1].date()}")
     print(f"数据点数: {len(data)}\n")

@@ -54,14 +54,13 @@ class CVaRPortfolio:
         # TODO: 替换为实际问题的场景数据
         # 示例：多元正态分布，均值和协方差为随机生成
         means = self.rng.uniform(0.05, 0.20, self.n_assets)  # 年化收益率 5%-20%
-        # 随机生成正定协方差矩阵
+        # 随机生成正定协方差矩阵：先构造相关矩阵，再乘上资产波动率
         A = self.rng.standard_normal((self.n_assets, self.n_assets))
-        cov = A @ A.T + self.n_assets * np.eye(self.n_assets)
-        vols = np.sqrt(np.diag(cov))
-        # 调整波动率到合理范围
-        cov = cov / np.outer(vols, vols) * np.outer(vols, vols)  # 保持相关性
-        for i in range(self.n_assets):
-            cov[i, i] = (self.rng.uniform(0.15, 0.40)) ** 2  # 波动率 15%-40%
+        corr = A @ A.T + self.n_assets * np.eye(self.n_assets)
+        d = np.sqrt(np.diag(corr))
+        corr = corr / np.outer(d, d)
+        vols = self.rng.uniform(0.15, 0.40, self.n_assets)  # 波动率 15%-40%
+        cov = corr * np.outer(vols, vols)
 
         scenarios = self.rng.multivariate_normal(means, cov, self.n_scenarios)
         return scenarios
@@ -123,17 +122,13 @@ class CVaRPortfolio:
         # z_k >= -sum_j scenarios[k,j] * w_j - ζ
         A_ub = np.zeros((n, n_vars))
         for k in range(n):
-            A_ub[k, :m] = -scenarios[k, :]  # -(-r_k) = +r_k，但这里 z_k >= loss_k - ζ
-            A_ub[k, m + k] = 1.0  # z_k
-            A_ub[k, -1] = 1.0  # ζ
+            A_ub[k, :m] = -scenarios[k, :]
+            A_ub[k, m + k] = -1.0  # z_k
+            A_ub[k, -1] = -1.0  # ζ
         b_ub = np.zeros(n)
 
-        # 约束2: z_k >= 0
-        bounds = [(None, None)] * m + [(0, None)] * n + [(None, None)]  # zeta 自由
-
-        # TODO: 修改权重上下界。
-        # 例如 bounds[:m] = [(0, 1)] * m  代表不允许卖空
-        # 或 bounds[:m] = [(0, 0.3)] * m  代表单一资产最多30%
+        # 约束2: z_k >= 0；默认不允许卖空，避免线性规划无界
+        bounds = [(0, 1)] * m + [(0, None)] * n + [(None, None)]  # zeta 自由
 
         # 约束3: sum(w) = 1
         A_eq = np.zeros((1, n_vars))

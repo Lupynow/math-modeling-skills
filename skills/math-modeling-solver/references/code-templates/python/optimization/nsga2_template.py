@@ -17,7 +17,8 @@ from typing import List, Optional
 
 class Individual:
     """个体：决策变量 + 目标值"""
-    __slots__ = ('x', 'objectives', 'rank', 'crowding_dist', 'constraint_viol')
+    __slots__ = ('x', 'objectives', 'rank', 'crowding_dist', 'constraint_viol',
+                 'n_dominated', 'dominates_list')
 
     def __init__(self, x: np.ndarray):
         self.x = x

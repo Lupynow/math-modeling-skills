@@ -56,10 +56,10 @@ class GMM:
         self.means_ = X[idx].copy()
         for _ in range(1, self.K):
             # D^2 weighting
-            dist_sq = np.array([np.min(np.sum((X - m) ** 2, axis=1))
-                                for m in self.means_])
             dist_sq = np.min(
-                np.array([np.sum((X[:, None] - self.means_) ** 2, axis=2)]), axis=1)
+                np.sum((X[:, None, :] - self.means_[None, :, :]) ** 2, axis=2),
+                axis=1,
+            )
             probs = dist_sq / dist_sq.sum()
             new_idx = self.rng.choice(n, 1, p=probs)
             self.means_ = np.vstack([self.means_, X[new_idx]])
