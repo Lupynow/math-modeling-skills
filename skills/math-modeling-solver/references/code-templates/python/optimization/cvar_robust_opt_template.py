@@ -89,14 +89,14 @@ class CVaRPortfolio:
         """
         CVaR 最小化线性规划（Rockafellar-Uryasev 公式）。
 
-        约束：权重之和=1，允许卖空与否见 weight_bounds 参数。
+        约束：权重之和为 1，默认只允许非负权重。
         可选：加入目标收益约束（用于画有效前沿）。
 
         Parameters
         ----------
         scenarios : shape (n_scenarios, n_assets) 收益率矩阵
         alpha : CVaR 置信水平（如 0.05 表示 95% 置信度）
-        target_return : 最低期望收益约束（None 表示无约束）
+        target_return : 指定的期望收益率（None 表示无约束）
 
         Returns
         -------
@@ -166,19 +166,25 @@ class CVaRPortfolio:
         Parameters
         ----------
         losses : shape (n_scenarios,) 损失序列
-        alpha : 置信水平
+        alpha : 尾部概率（0.05 表示 95% 置信度）
 
         Returns
         -------
         var : VaR
-        cvar : CVaR (超出 VaR 的期望损失)
+        cvar : 最差 alpha 比例的平均损失（边界按比例计入）
         """
+        losses = np.asarray(losses, dtype=float)
+        if losses.ndim != 1 or losses.size == 0 or not np.all(np.isfinite(losses)):
+            raise ValueError("losses must be a non-empty 1-D array of finite losses")
+        if not 0 < alpha <= 1:
+            raise ValueError("alpha must be in (0, 1]")
         sorted_losses = np.sort(losses)
-        var_idx = int(np.ceil((1 - alpha) * len(sorted_losses))) - 1
-        var_idx = max(0, min(var_idx, len(sorted_losses) - 1))
+        var_idx = max(0, int(np.ceil((1 - alpha) * losses.size)) - 1)
         var = sorted_losses[var_idx]
-        cvar = sorted_losses[var_idx:].mean()
-        return var, cvar
+        # Integrating the empirical tail matches the LP, including ties and
+        # nonintegral tail sizes.
+        cvar = var + np.maximum(losses - var, 0).sum() / (losses.size * alpha)
+        return float(var), float(cvar)
 
     def efficient_frontier(self, scenarios: np.ndarray,
                            alpha: float = 0.05,
