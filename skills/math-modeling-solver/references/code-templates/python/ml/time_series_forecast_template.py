@@ -3,7 +3,7 @@
 适用：销售量预测、经济指标预测、时序数据分析
 问题适配点：
   1. 修改 _load_data() —— 加载实际时间序列数据（CSV/Excel/数据库）
-  2. 修改 data_freq —— 数据频率：'D'每日, 'W'每周, 'M'每月, 'Q'季度, 'Y'年度
+  2. 修改 data_freq —— 数据频率：'D'每日, 'W'每周, pd.offsets.MonthEnd()每月, pd.offsets.QuarterEnd()季度, pd.offsets.YearEnd()年度
   3. 调整 ARIMA/SARIMA 阶数 —— 根据 ACF/PACF 图手动选择或启用 auto_arima
   4. 如需预测外生变量，使用 SARIMAX 并传 exog 参数
   5. 多序列 → 对每个序列分别建模，或使用 VAR/VARMAX
@@ -20,7 +20,7 @@ from statsmodels.tsa.arima.model import ARIMA
 from statsmodels.tsa.statespace.sarimax import SARIMAX
 from statsmodels.stats.diagnostic import acorr_ljungbox
 import warnings
-from typing import Optional, Tuple
+from typing import Optional, Tuple, Union
 warnings.filterwarnings('ignore')
 
 plt.rcParams['font.sans-serif'] = ['SimHei', 'Microsoft YaHei', 'DejaVu Sans']
@@ -31,15 +31,15 @@ class TimeSeriesForecaster:
     """时间序列预测框架（基于 ARIMA/SARIMA）"""
 
     def __init__(self, data: Optional[pd.Series] = None,
-                 freq: str = 'ME'):
+                 freq: Optional[Union[str, pd.DateOffset]] = None):
         """
         Parameters
         ----------
         data : 时间序列数据（pandas Series，带 DatetimeIndex）
-        freq : 数据频率，用于生成日期范围
+        freq : 数据频率，用于生成日期范围；默认月末
         """
         self.data = data
-        self.freq = freq
+        self.freq = pd.offsets.MonthEnd() if freq is None else freq
         self.model = None
         self.model_fit = None
         self.forecast_result = None
@@ -62,7 +62,7 @@ class TimeSeriesForecaster:
         noise = np.random.default_rng(42).normal(0, 1.5, n)
         y = 100 + trend + seasonal + noise
 
-        idx = pd.date_range(start='2015-01-01', periods=n, freq='ME')
+        idx = pd.date_range(start='2015-01-01', periods=n, freq=pd.offsets.MonthEnd())
         return pd.Series(y, index=idx, name='value')
 
     def check_stationarity(self, series: Optional[pd.Series] = None,
@@ -332,7 +332,7 @@ if __name__ == "__main__":
     print("=== 时间序列预测示例 ===\n")
 
     # 1) 加载数据
-    forecaster = TimeSeriesForecaster(freq='ME')
+    forecaster = TimeSeriesForecaster()
     data = forecaster._load_data()
     print(f"数据范围: {data.index[0].date()} ~ {data.index[-1].date()}")
     print(f"数据点数: {len(data)}\n")
@@ -371,7 +371,7 @@ if __name__ == "__main__":
     # df.columns = ['ds', 'y']
     # model = Prophet(yearly_seasonality=True, weekly_seasonality=False)
     # model.fit(df)
-    # future = model.make_future_dataframe(periods=12, freq='M')
+    # future = model.make_future_dataframe(periods=12, freq=pd.offsets.MonthEnd())
     # forecast = model.predict(future)
     # model.plot(forecast)
     # model.plot_components(forecast)
