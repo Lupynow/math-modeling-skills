@@ -54,14 +54,13 @@ class CVaRPortfolio:
         # TODO: 替换为实际问题的场景数据
         # 示例：多元正态分布，均值和协方差为随机生成
         means = self.rng.uniform(0.05, 0.20, self.n_assets)  # 年化收益率 5%-20%
-        # 随机生成正定协方差矩阵
+        # 随机生成正定协方差矩阵：先构造相关矩阵，再乘上资产波动率
         A = self.rng.standard_normal((self.n_assets, self.n_assets))
-        cov = A @ A.T + self.n_assets * np.eye(self.n_assets)
-        vols = np.sqrt(np.diag(cov))
-        # 调整波动率到合理范围
-        cov = cov / np.outer(vols, vols) * np.outer(vols, vols)  # 保持相关性
-        for i in range(self.n_assets):
-            cov[i, i] = (self.rng.uniform(0.15, 0.40)) ** 2  # 波动率 15%-40%
+        corr = A @ A.T + self.n_assets * np.eye(self.n_assets)
+        d = np.sqrt(np.diag(corr))
+        corr = corr / np.outer(d, d)
+        vols = self.rng.uniform(0.15, 0.40, self.n_assets)  # 波动率 15%-40%
+        cov = corr * np.outer(vols, vols)
 
         scenarios = self.rng.multivariate_normal(means, cov, self.n_scenarios)
         return scenarios
@@ -90,14 +89,14 @@ class CVaRPortfolio:
         """
         CVaR 最小化线性规划（Rockafellar-Uryasev 公式）。
 
-        约束：权重之和=1，允许卖空与否见 weight_bounds 参数。
+        约束：权重之和为 1，默认只允许非负权重。
         可选：加入目标收益约束（用于画有效前沿）。
 
         Parameters
         ----------
         scenarios : shape (n_scenarios, n_assets) 收益率矩阵
         alpha : CVaR 置信水平（如 0.05 表示 95% 置信度）
-        target_return : 最低期望收益约束（None 表示无约束）
+        target_return : 指定的期望收益率（None 表示无约束）
 
         Returns
         -------
@@ -123,17 +122,13 @@ class CVaRPortfolio:
         # z_k >= -sum_j scenarios[k,j] * w_j - ζ
         A_ub = np.zeros((n, n_vars))
         for k in range(n):
-            A_ub[k, :m] = -scenarios[k, :]  # -(-r_k) = +r_k，但这里 z_k >= loss_k - ζ
-            A_ub[k, m + k] = 1.0  # z_k
-            A_ub[k, -1] = 1.0  # ζ
+            A_ub[k, :m] = -scenarios[k, :]
+            A_ub[k, m + k] = -1.0  # z_k
+            A_ub[k, -1] = -1.0  # ζ
         b_ub = np.zeros(n)
 
-        # 约束2: z_k >= 0
-        bounds = [(None, None)] * m + [(0, None)] * n + [(None, None)]  # zeta 自由
-
-        # TODO: 修改权重上下界。
-        # 例如 bounds[:m] = [(0, 1)] * m  代表不允许卖空
-        # 或 bounds[:m] = [(0, 0.3)] * m  代表单一资产最多30%
+        # 约束2: z_k >= 0；默认不允许卖空，避免线性规划无界
+        bounds = [(0, 1)] * m + [(0, None)] * n + [(None, None)]  # zeta 自由
 
         # 约束3: sum(w) = 1
         A_eq = np.zeros((1, n_vars))
@@ -171,19 +166,25 @@ class CVaRPortfolio:
         Parameters
         ----------
         losses : shape (n_scenarios,) 损失序列
-        alpha : 置信水平
+        alpha : 尾部概率（0.05 表示 95% 置信度）
 
         Returns
         -------
         var : VaR
-        cvar : CVaR (超出 VaR 的期望损失)
+        cvar : 最差 alpha 比例的平均损失（边界按比例计入）
         """
+        losses = np.asarray(losses, dtype=float)
+        if losses.ndim != 1 or losses.size == 0 or not np.all(np.isfinite(losses)):
+            raise ValueError("losses must be a non-empty 1-D array of finite losses")
+        if not 0 < alpha <= 1:
+            raise ValueError("alpha must be in (0, 1]")
         sorted_losses = np.sort(losses)
-        var_idx = int(np.ceil((1 - alpha) * len(sorted_losses))) - 1
-        var_idx = max(0, min(var_idx, len(sorted_losses) - 1))
+        var_idx = max(0, int(np.ceil((1 - alpha) * losses.size)) - 1)
         var = sorted_losses[var_idx]
-        cvar = sorted_losses[var_idx:].mean()
-        return var, cvar
+        # Integrating the empirical tail matches the LP, including ties and
+        # nonintegral tail sizes.
+        cvar = var + np.maximum(losses - var, 0).sum() / (losses.size * alpha)
+        return float(var), float(cvar)
 
     def efficient_frontier(self, scenarios: np.ndarray,
                            alpha: float = 0.05,

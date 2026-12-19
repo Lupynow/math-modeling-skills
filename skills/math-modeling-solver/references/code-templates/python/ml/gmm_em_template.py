@@ -51,17 +51,26 @@ class GMM:
     def _initialize(self, X: np.ndarray):
         """K-Means++风格的初始化"""
         n, d = X.shape
+        if not 1 <= self.K <= n:
+            raise ValueError("n_components must be between 1 and the number of samples")
         # 随机选第一个中心
         idx = self.rng.choice(n, 1)
+        selected = np.zeros(n, dtype=bool)
+        selected[idx] = True
         self.means_ = X[idx].copy()
         for _ in range(1, self.K):
             # D^2 weighting
-            dist_sq = np.array([np.min(np.sum((X - m) ** 2, axis=1))
-                                for m in self.means_])
             dist_sq = np.min(
-                np.array([np.sum((X[:, None] - self.means_) ** 2, axis=2)]), axis=1)
-            probs = dist_sq / dist_sq.sum()
-            new_idx = self.rng.choice(n, 1, p=probs)
+                np.sum((X[:, None, :] - self.means_[None, :, :]) ** 2, axis=2),
+                axis=1,
+            )
+            total = dist_sq.sum()
+            if total > 0:
+                new_idx = self.rng.choice(n, 1, p=dist_sq / total)
+            else:
+                # All distinct points already have centers; choose an unused row.
+                new_idx = self.rng.choice(np.flatnonzero(~selected), 1)
+            selected[new_idx] = True
             self.means_ = np.vstack([self.means_, X[new_idx]])
         self.covariances_ = np.array([np.cov(X.T) + 1e-3 * np.eye(d)
                                       for _ in range(self.K)])
